@@ -1,0 +1,570 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>台南 3D 無人機 · 府城 50 大景點巡航</title>
+<meta name="description" content="駕駛虛擬無人機飛越真實 3D 台南，巡航 50 個知名景點：赤崁樓、安平古堡、奇美博物館、七股鹽山、關子嶺、月津港……真實衛星影像與真實地形。">
+<meta property="og:type" content="website">
+<meta property="og:title" content="台南 3D 無人機 · 府城 50 大景點巡航">
+<meta property="og:description" content="駕駛虛擬無人機飛越真實 3D 台南，巡航 50 個知名景點，真實衛星影像與真實地形。">
+<meta property="og:url" content="https://prayer168.github.io/3D_Tainan/">
+<meta property="og:locale" content="zh_TW">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.css">
+<style>
+  :root{
+    --panel-bg: rgba(20,12,8,.86);
+    --accent: #ff9f43;
+    --accent2: #ffd166;
+    --text: #fdf3e7;
+    --bar-h: 58px;
+  }
+  *{ box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+  html,body{ width:100%; height:100%; overflow:hidden; font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif; background:#0d0602; }
+  #map{ position:fixed; inset:0; }
+
+  /* ---------- 左側景點導覽（可收合） ---------- */
+  #panel{
+    position:fixed; top:12px; left:12px; bottom:calc(var(--bar-h) + 20px); width:236px;
+    background:var(--panel-bg); border-radius:16px; color:var(--text);
+    display:flex; flex-direction:column; backdrop-filter:blur(8px);
+    box-shadow:0 4px 18px rgba(0,0,0,.45); z-index:20;
+    transition:transform .3s ease, opacity .3s ease;
+  }
+  #panel.hidden{ transform:translateX(-266px); opacity:0; pointer-events:none; }
+  #panel h2{ font-size:14px; padding:12px 14px 8px; color:var(--accent2); }
+  #panel h2 small{ color:#d9bfa5; font-weight:normal; }
+  #list{ flex:1; overflow-y:auto; padding:0 8px 10px; }
+  #list::-webkit-scrollbar{ width:5px; } #list::-webkit-scrollbar-thumb{ background:#6e563b; border-radius:3px; }
+  .grp{ position:sticky; top:0; background:rgba(20,12,8,.95); color:var(--accent); font-size:12px;
+    padding:6px 8px 4px; border-bottom:1px solid rgba(255,255,255,.08); z-index:1; }
+  .item{
+    display:flex; align-items:center; gap:8px;
+    padding:7px 8px; border-radius:10px; cursor:pointer; font-size:13px;
+    transition:background .15s;
+  }
+  .item:hover{ background:rgba(255,255,255,.1); }
+  .item.active{ background:rgba(255,159,67,.28); outline:1px solid var(--accent); }
+  .item .flag{ flex:none; }
+  .item .nm{ flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+
+  #panelToggle{
+    position:fixed; top:12px; left:12px; z-index:21;
+    width:42px; height:42px; border-radius:12px; border:none;
+    background:var(--panel-bg); color:var(--text); font-size:18px; cursor:pointer;
+    box-shadow:0 4px 12px rgba(0,0,0,.4); transition:left .3s ease;
+  }
+  #panelToggle.open{ left:260px; }
+
+  /* ---------- 靠近景點時的大名稱橫幅 ---------- */
+  #banner{
+    position:fixed; top:18px; left:50%; transform:translate(-50%,-90px);
+    background:linear-gradient(135deg, rgba(45,22,8,.92), rgba(90,50,15,.92));
+    border:1px solid rgba(255,159,67,.6); border-radius:16px;
+    color:#fff; padding:10px 26px; text-align:center; z-index:25;
+    box-shadow:0 6px 24px rgba(0,0,0,.5); backdrop-filter:blur(8px);
+    transition:transform .45s cubic-bezier(.2,.9,.3,1.2), opacity .35s; opacity:0; pointer-events:none;
+  }
+  #banner.show{ transform:translate(-50%,0); opacity:1; }
+  #banner .bn{ font-size:22px; font-weight:700; letter-spacing:1px; }
+  #banner .bc{ font-size:12px; color:var(--accent2); margin-top:2px; }
+
+  /* ---------- 資訊卡 ---------- */
+  #info{
+    position:fixed; right:12px; bottom:calc(var(--bar-h) + 20px); width:290px; max-width:calc(100vw - 24px);
+    background:var(--panel-bg); border-radius:16px; color:var(--text);
+    padding:14px 16px; backdrop-filter:blur(8px); z-index:20;
+    box-shadow:0 4px 16px rgba(0,0,0,.45); display:none;
+  }
+  #info.show{ display:block; }
+  #info .county{ font-size:11px; color:#2c150b; background:var(--accent2); border-radius:6px; padding:2px 8px; display:inline-block; }
+  #info h3{ font-size:17px; margin:6px 0 6px; color:#fff; }
+  #info p{ font-size:12.5px; line-height:1.7; color:#f0dcc4; }
+  #info .close{ position:absolute; top:8px; right:12px; cursor:pointer; color:#bc9a76; font-size:16px; border:none; background:none; }
+
+  /* ---------- 底部操作列 ---------- */
+  #bar{
+    position:fixed; left:50%; bottom:10px; transform:translateX(-50%);
+    height:var(--bar-h); max-width:calc(100vw - 20px);
+    background:var(--panel-bg); border-radius:16px; z-index:22;
+    display:flex; align-items:center; gap:10px; padding:0 14px;
+    box-shadow:0 4px 18px rgba(0,0,0,.5); backdrop-filter:blur(8px);
+  }
+  .btn{
+    background:rgba(255,255,255,.07); color:var(--text); border:none; border-radius:12px;
+    padding:9px 13px; font-size:13px; cursor:pointer; transition:background .15s;
+    font-family:inherit; white-space:nowrap;
+  }
+  .btn:hover{ background:rgba(255,159,67,.35); }
+  .btn.on{ background:rgba(255,159,67,.5); outline:1px solid var(--accent); }
+  .sliderBox{ color:#e6cdae; font-size:11px; text-align:center; line-height:1.2; }
+  .sliderBox input{ width:86px; accent-color:var(--accent); display:block; margin:3px auto 0; }
+
+  /* ---------- 操作說明浮層 ---------- */
+  #helpOverlay{
+    position:fixed; inset:0; z-index:40; background:rgba(10,4,1,.72);
+    display:none; align-items:center; justify-content:center; backdrop-filter:blur(4px);
+  }
+  #helpOverlay.show{ display:flex; }
+  #helpCard{
+    background:var(--panel-bg); border-radius:18px; color:var(--text);
+    padding:24px 30px; max-width:520px; width:calc(100vw - 40px);
+    box-shadow:0 10px 40px rgba(0,0,0,.6); border:1px solid rgba(255,159,67,.35);
+  }
+  #helpCard h3{ color:var(--accent2); margin-bottom:12px; font-size:17px; }
+  #helpCard table{ width:100%; border-collapse:collapse; font-size:13px; }
+  #helpCard td{ padding:5px 6px; border-bottom:1px solid rgba(255,255,255,.08); color:#f0dcc4; }
+  #helpCard td:first-child{ color:#fff; white-space:nowrap; width:42%; }
+  #helpCard kbd{ background:rgba(255,255,255,.12); border-radius:5px; padding:1px 7px; font-family:inherit; font-size:12px; border:1px solid rgba(255,255,255,.2); }
+  #helpCard .ok{ display:block; margin:16px auto 0; }
+
+  /* ---------- 景點標記 ---------- */
+  .mk{ cursor:pointer; text-align:center; }
+  .mk .dot{ width:12px; height:12px; margin:0 auto; border-radius:50%;
+    background:var(--accent2); border:2px solid #fff; box-shadow:0 0 8px rgba(255,209,102,.9); }
+  .mk .lbl{ margin-top:3px; font-size:11px; color:#fff; background:rgba(20,12,8,.78);
+    padding:1px 7px; border-radius:8px; white-space:nowrap; display:none; }
+  body.zoomed .mk .lbl, .mk:hover .lbl{ display:inline-block; }
+
+  #loading{
+    position:fixed; inset:0; background:#0d0602; z-index:99;
+    display:flex; flex-direction:column; gap:14px; align-items:center; justify-content:center;
+    color:#d9bfa5; font-size:15px; letter-spacing:2px; transition:opacity .6s;
+  }
+  #loading .globe{ font-size:52px; animation:spin 3s linear infinite; }
+  @keyframes spin{ from{ transform:rotate(0) } to{ transform:rotate(360deg) } }
+
+  .maplibregl-ctrl-attrib{ font-size:10px; }
+
+  @media (max-width: 860px){
+    #panel{ width:204px; }
+    #panelToggle.open{ left:228px; }
+    #bar{ gap:6px; padding:0 8px; }
+    .btn{ padding:8px 9px; font-size:12px; }
+    .sliderBox{ display:none; }
+    #banner .bn{ font-size:17px; }
+    #info{ bottom:calc(var(--bar-h) + 16px); width:240px; }
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<button id="panelToggle" class="open" aria-label="開關景點導覽">☰</button>
+<div id="panel">
+  <h2>🏮 台南 50 大景點 <small>點選即飛往</small></h2>
+  <div id="list"></div>
+</div>
+
+<div id="banner"><div class="bn" id="bannerName"></div><div class="bc" id="bannerCountry"></div></div>
+
+<div id="info">
+  <button class="close" id="infoClose">✕</button>
+  <span class="county" id="infoCountry"></span>
+  <h3 id="infoName"></h3>
+  <p id="infoDesc"></p>
+</div>
+
+<div id="bar">
+  <button class="btn" id="btnTour" title="自動依序巡航 50 個景點">▶️ 自動巡航</button>
+  <button class="btn" id="btnPrev" title="上一個景點">⏮</button>
+  <button class="btn" id="btnNext" title="下一個景點">⏭</button>
+  <button class="btn" id="btnHome" title="回到高空看整個台南">🏙️ 台南全景</button>
+  <div class="sliderBox">飛行速度<input type="range" id="speed" min="0.3" max="3" step="0.1" value="1"></div>
+  <div class="sliderBox">地形高度<input type="range" id="exag" min="1" max="3" step="0.1" value="1.5"></div>
+  <button class="btn" id="btnHelp" title="鍵盤與滑鼠操作說明">❓ 操作說明</button>
+</div>
+
+<div id="helpOverlay">
+  <div id="helpCard">
+    <h3>🕹️ 無人機操作說明</h3>
+    <table>
+      <tr><td>🖱️ 滑鼠<b>左鍵</b>拖曳</td><td>平移（移動無人機位置）</td></tr>
+      <tr><td>🖱️ 滑鼠<b>右鍵</b>拖曳</td><td>旋轉視角、調整俯仰角</td></tr>
+      <tr><td>🖱️ 滑鼠<b>滾輪</b></td><td>前進（俯衝拉近）／後退（爬升拉遠）</td></tr>
+      <tr><td><kbd>W</kbd>/<kbd>S</kbd> 或 <kbd>↑</kbd>/<kbd>↓</kbd></td><td>向前／向後飛行</td></tr>
+      <tr><td><kbd>A</kbd>/<kbd>D</kbd> 或 <kbd>←</kbd>/<kbd>→</kbd></td><td>左轉／右轉機頭</td></tr>
+      <tr><td><kbd>Q</kbd>/<kbd>E</kbd></td><td>鏡頭抬頭／低頭</td></tr>
+      <tr><td><kbd>Space</kbd>／<kbd>Shift</kbd></td><td>無人機上升／下降</td></tr>
+      <tr><td>👆 觸控</td><td>單指拖曳平移、雙指縮放旋轉</td></tr>
+    </table>
+    <button class="btn ok" id="helpClose">我知道了，開始飛！</button>
+  </div>
+</div>
+
+<div id="loading"><div class="globe">🏮</div>正在載入真實台南影像與地形…</div>
+
+<script src="https://unpkg.com/maplibre-gl@5/dist/maplibre-gl.js"></script>
+<script>
+"use strict";
+/* =========================================================
+   台南 3D 無人機 · 府城 50 大景點巡航
+   影像：Esri World Imagery（真實衛星影像）
+   地形：AWS Terrain Tiles（真實高程資料，terrarium 編碼）
+   ========================================================= */
+
+/* ---------- 50 個景點資料 ---------- */
+const SPOTS = [
+ // 中西區・府城古蹟
+ {g:"中西區・府城古蹟", f:"🏯", n:"赤崁樓", c:"中西區", lat:22.9975, lon:120.2025, z:16.6, p:60, d:"1653 年荷蘭人建的普羅民遮城，後來蓋上中式樓閣，一座建築寫了四百年的台灣史。"},
+ {g:"中西區・府城古蹟", f:"📜", n:"臺南孔廟", c:"中西區", lat:22.9906, lon:120.2043, z:16.5, p:58, d:"1665 年創建的「全臺首學」，台灣第一座孔廟，紅牆綠蔭是府城最經典的畫面。"},
+ {g:"中西區・府城古蹟", f:"⚔️", n:"祀典武廟", c:"中西區", lat:22.9979, lon:120.2023, z:16.8, p:56, d:"全台唯一列入官方祀典的關帝廟，一整面朱紅山牆綿延 66 公尺，氣勢非凡。"},
+ {g:"中西區・府城古蹟", f:"🏬", n:"林百貨", c:"中西區", lat:22.9918, lon:120.1996, z:16.8, p:58, d:"1932 年開幕的「五層樓仔」，台灣第一批有電梯的百貨公司，頂樓還有神社遺跡。"},
+ {g:"中西區・府城古蹟", f:"🎨", n:"臺南市美術館二館", c:"中西區", lat:22.9891, lon:120.2013, z:16.6, p:58, d:"純白五角碎形屋頂像一朵鳳凰花，是日本建築師坂茂設計的城市新地標。"},
+ {g:"中西區・府城古蹟", f:"📖", n:"國立臺灣文學館", c:"中西區", lat:22.9925, lon:120.2046, z:16.5, p:56, d:"百年前的台南州廳，華麗的歐式建築如今收藏著台灣文學的靈魂。"},
+ {g:"中西區・府城古蹟", f:"🏮", n:"神農街", c:"中西區", lat:22.9977, lon:120.1966, z:16.9, p:52, d:"清代五條港的老街，狹長街屋掛滿燈籠，是府城最有味道的一條老街。"},
+ {g:"中西區・府城古蹟", f:"🥣", n:"國華街・永樂市場", c:"中西區", lat:22.9970, lon:120.1978, z:16.9, p:52, d:"碗粿、米糕、春捲、鱔魚意麵……台南小吃的一級戰區，登上過日本雜誌封面。"},
+ {g:"中西區・府城古蹟", f:"🖼️", n:"藍晒圖文創園區", c:"中西區", lat:22.9878, lon:120.1950, z:16.6, p:55, d:"老司法宿舍群變身文創聚落，夜裡發光的 3D 藍晒圖牆是打卡熱點。"},
+ {g:"中西區・府城古蹟", f:"🗡️", n:"延平郡王祠", c:"中西區", lat:22.9873, lon:120.2078, z:16.4, p:56, d:"紀念鄭成功的祠廟，庭園裡的紅色鳥居見證了台日交錯的歷史。"},
+ // 安平區
+ {g:"安平區", f:"🏰", n:"安平古堡", c:"安平區", lat:23.0014, lon:120.1606, z:16.4, p:58, d:"1624 年荷蘭人建的熱蘭遮城，台灣四百年歷史從這裡開始，白色瞭望塔可眺望台江。"},
+ {g:"安平區", f:"🍬", n:"安平老街", c:"安平區", lat:23.0022, lon:120.1615, z:16.8, p:52, d:"台灣第一街「延平街」，三百多年的窄巷裡擠滿蜜餞、蝦餅與童玩。"},
+ {g:"安平區", f:"🌳", n:"安平樹屋", c:"安平區", lat:23.0040, lon:120.1595, z:16.8, p:54, d:"百年榕樹把德記洋行倉庫整個「吃」進樹裡，屋樹共生像宮崎駿的場景。"},
+ {g:"安平區", f:"🛡️", n:"億載金城", c:"安平區", lat:22.9886, lon:120.1633, z:15.8, p:56, d:"沈葆楨 1874 年建的西式砲台「二鯤鯓砲臺」，四角稜堡加護城河，從空中看是漂亮的方形要塞。"},
+ {g:"安平區", f:"🚢", n:"安平定情碼頭・德陽艦", c:"安平區", lat:22.9960, lon:120.1608, z:16.3, p:55, d:"全台唯一的驅逐艦博物館，退役的德陽軍艦停在安平港邊供人登艦探索。"},
+ {g:"安平區", f:"🐋", n:"大魚的祝福", c:"安平區", lat:22.9901, lon:120.1563, z:16.3, p:55, d:"港濱歷史公園裡的巨大鯨魚裝置藝術，肚子裡藏著一座藍白台灣島。"},
+ {g:"安平區", f:"🌅", n:"觀夕平台", c:"安平區", lat:22.9989, lon:120.1497, z:15.5, p:55, d:"安平海邊的木棧平台，是看台灣海峽夕陽的第一排座位。"},
+ // 安南區・台江
+ {g:"安南區・台江", f:"🛶", n:"四草綠色隧道", c:"安南區", lat:23.0230, lon:120.1418, z:16.0, p:50, d:"紅樹林在水道上方合攏成綠色拱廊，搭竹筏穿過就像走進「台版亞馬遜」。"},
+ {g:"安南區・台江", f:"🦀", n:"台江國家公園遊客中心", c:"安南區", lat:23.0325, lon:120.1420, z:15.8, p:55, d:"白色高腳屋群立在魚塭上，靈感來自傳統鹽田聚落，是台灣第八座國家公園的大門。"},
+ {g:"安南區・台江", f:"🐉", n:"正統鹿耳門聖母廟", c:"安南區", lat:23.0565, lon:120.1263, z:15.4, p:55, d:"號稱世界最大的媽祖廟，仿北京紫禁城格局，元宵高空煙火全台聞名。"},
+ // 市區周邊
+ {g:"市區周邊", f:"🌲", n:"臺南公園", c:"北區", lat:23.0038, lon:120.2077, z:15.8, p:55, d:"1917 年開園的百年公園，羊蹄甲花開時燕潭湖畔一片粉紅。"},
+ {g:"市區周邊", f:"🍢", n:"花園夜市", c:"北區", lat:23.0091, lon:120.1966, z:16.2, p:55, d:"台南最大的夜市，四百攤小吃燈海從空中看像一片發光的棋盤。"},
+ {g:"市區周邊", f:"🦆", n:"巴克禮紀念公園", c:"東區", lat:22.9813, lon:120.2263, z:16.0, p:55, d:"紀念英國宣教士巴克禮博士的生態公園，落羽松與夢湖是市區裡的小森林。"},
+ {g:"市區周邊", f:"🏖️", n:"黃金海岸", c:"南區", lat:22.9310, lon:120.1785, z:14.6, p:56, d:"綿延數公里的金色沙灘，是台南人騎車吹海風、看夕陽的後花園。"},
+ {g:"市區周邊", f:"🏛️", n:"奇美博物館", c:"仁德區", lat:22.9345, lon:120.2266, z:15.6, p:58, d:"白色希臘神殿式建築配上阿波羅噴泉，收藏西洋藝術、兵器與全球最多的小提琴。"},
+ {g:"市區周邊", f:"🥁", n:"十鼓仁糖文創園區", c:"仁德區", lat:22.9253, lon:120.2278, z:16.0, p:56, d:"百年糖廠變身鼓樂主題園區，在巨大糖蜜罐裡看表演、玩極限設施。"},
+ // 濱海鹽鄉
+ {g:"濱海鹽鄉", f:"⛰️", n:"七股鹽山", c:"七股區", lat:23.1524, lon:120.0985, z:15.6, p:56, d:"六層樓高的白色鹽山，是曬鹽產業留下的「台版雪山」，可以爬上山頂看鹽田。"},
+ {g:"濱海鹽鄉", f:"🦪", n:"七股潟湖", c:"七股區", lat:23.1347, lon:120.0651, z:13.8, p:55, d:"台灣最大的潟湖「內海仔」，蚵棚排成一格一格，搭觀光竹筏還能烤鮮蚵。"},
+ {g:"濱海鹽鄉", f:"🐦", n:"黑面琵鷺賞鳥亭", c:"七股區", lat:23.0814, lon:120.0627, z:14.4, p:52, d:"每年秋冬，全球過半的黑面琵鷺飛來曾文溪口過冬，這裡是世界級的賞鳥聖地。"},
+ {g:"濱海鹽鄉", f:"🗼", n:"國聖燈塔・頂頭額沙洲", c:"七股區", lat:23.1007, lon:120.0360, z:14.6, p:55, d:"台灣本島最西端的燈塔，旁邊的沙洲隨風起伏，被稱為「台版撒哈拉」。"},
+ {g:"濱海鹽鄉", f:"🧂", n:"井仔腳瓦盤鹽田", c:"北門區", lat:23.2586, lon:120.1090, z:16.0, p:54, d:"1818 年闢建、台灣現存最古老的鹽田，夕陽把馬賽克般的瓦盤染成金色。"},
+ {g:"濱海鹽鄉", f:"💒", n:"北門水晶教堂", c:"北門區", lat:23.2668, lon:120.1246, z:15.8, p:55, d:"立在鹽田水面上的純白玻璃教堂，倒影如水晶，是婚紗照的夢幻場景。"},
+ {g:"濱海鹽鄉", f:"🛕", n:"南鯤鯓代天府", c:"北門區", lat:23.2857, lon:120.1370, z:15.6, p:55, d:"三百多年的王爺總廟，分靈遍布全台兩萬多座，是國定古蹟也是信仰中心。"},
+ // 溪北古鎮
+ {g:"溪北古鎮", f:"🎆", n:"月津港親水公園", c:"鹽水區", lat:23.3190, lon:120.2645, z:15.6, p:55, d:"昔日「一府二鹿三艋舺四月津」的港灣，每年月津港燈節讓水面開滿光之花。"},
+ {g:"溪北古鎮", f:"🏘️", n:"鹽水橋南老街", c:"鹽水區", lat:23.3176, lon:120.2662, z:16.6, p:52, d:"月津港邊的清代老街，也是元宵「鹽水蜂炮」萬炮齊發的故鄉。"},
+ {g:"溪北古鎮", f:"🌾", n:"菁寮老街（無米樂）", c:"後壁區", lat:23.3668, lon:120.3070, z:16.4, p:52, d:"紀錄片《無米樂》的故鄉，崑濱伯的冠軍米與老街嫁妝店，滿是稻香人情味。"},
+ {g:"溪北古鎮", f:"⚡", n:"麻豆代天府", c:"麻豆區", lat:23.1856, lon:120.2534, z:15.8, p:55, d:"香火鼎盛的五府千歲廟，後方巨龍雕塑裡藏著天堂與十八層地獄遊園設施。"},
+ {g:"溪北古鎮", f:"🏭", n:"總爺藝文中心", c:"麻豆區", lat:23.1876, lon:120.2572, z:16.0, p:54, d:"百年麻豆糖廠改造的藝文園區，紅磚辦公樓與綠色隧道美得像明信片。"},
+ {g:"溪北古鎮", f:"🎭", n:"蕭壠文化園區", c:"佳里區", lat:23.1594, lon:120.1863, z:16.0, p:54, d:"佳里糖廠的舊倉庫群變成兒童美術館與展場，還保留著運甘蔗的五分車。"},
+ // 山城水色
+ {g:"山城水色", f:"💧", n:"烏山頭水庫・八田與一園區", c:"官田區", lat:23.2080, lon:120.3585, z:13.6, p:58, d:"1930 年完工時亞洲最大的水庫，水域像珊瑚展枝又稱「珊瑚潭」，八田與一技師從這裡灌溉了整個嘉南平原。"},
+ {g:"山城水色", f:"♨️", n:"關子嶺溫泉", c:"白河區", lat:23.3384, lon:120.5067, z:14.6, p:60, d:"全台唯一的泥漿溫泉，灰色濁泉滑潤如乳，百年溫泉老街依山而建。"},
+ {g:"山城水色", f:"🔥", n:"水火同源", c:"白河區", lat:23.3327, lon:120.5122, z:15.6, p:58, d:"崖壁湧泉中竄出天然氣火焰，水中有火、火中有水，燒了三百年不熄。"},
+ {g:"山城水色", f:"🪷", n:"白河蓮花公園", c:"白河區", lat:23.3555, lon:120.4378, z:15.4, p:54, d:"「蓮鄉」白河的夏天，大片蓮田花開如畫，清晨賞蓮最美。"},
+ {g:"山城水色", f:"🌊", n:"曾文水庫", c:"楠西區", lat:23.2240, lon:120.5370, z:12.8, p:60, d:"台灣最大的水庫，群山環抱曾文溪上游，搭船還有機會看到山豬島的山豬。"},
+ {g:"山城水色", f:"🌸", n:"梅嶺風景區", c:"楠西區", lat:23.1890, lon:120.5010, z:13.8, p:60, d:"冬天梅花如雪、夏天賞螢步道閃爍，還有酸甜的梅子雞香味飄滿山路。"},
+ {g:"山城水色", f:"🥭", n:"玉井老街・芒果本鋪", c:"玉井區", lat:23.1240, lon:120.4605, z:15.6, p:55, d:"「芒果的故鄉」，夏天青果市場堆滿金黃愛文芒果，芒果冰疊得像小山。"},
+ // 惡地祕境
+ {g:"惡地祕境", f:"🦴", n:"左鎮化石園區", c:"左鎮區", lat:23.0567, lon:120.4076, z:15.8, p:55, d:"全台唯一的化石主題博物館，收藏數千件菜寮溪化石，還有巨大的古象骨架。"},
+ {g:"惡地祕境", f:"🌄", n:"二寮觀日亭", c:"左鎮區", lat:22.9977, lon:120.4113, z:14.2, p:60, d:"雲海、曙光灑在月世界惡地上，被譽為全台最低海拔的絕美日出聖地。"},
+ {g:"惡地祕境", f:"🏚️", n:"新化老街", c:"新化區", lat:23.0384, lon:120.3086, z:16.6, p:52, d:"整排 1920 年代的巴洛克式街屋立面，華麗山牆訴說著新化的繁華年代。"},
+ {g:"惡地祕境", f:"🚣", n:"虎頭埤風景區", c:"新化區", lat:23.0330, lon:120.3450, z:14.8, p:56, d:"1846 年闢建的台灣第一座水庫，湖光山色被譽為「小日月潭」。"},
+];
+
+/* ---------- 建立地圖：真實衛星影像 + 真實地形 + 3D 地球 ---------- */
+const style = {
+  version: 8,
+  projection: { type: "globe" },
+  sources: {
+    sat: {
+      type: "raster",
+      tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
+      tileSize: 256, maxzoom: 19,
+      attribution: "影像 © Esri, Maxar, Earthstar Geographics｜地形 © Mapzen/AWS Terrain Tiles"
+    },
+    dem: {
+      type: "raster-dem",
+      tiles: ["https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"],
+      encoding: "terrarium", tileSize: 256, maxzoom: 15
+    }
+  },
+  layers: [{ id: "sat", type: "raster", source: "sat" }],
+  terrain: { source: "dem", exaggeration: 1.5 },
+  sky: {
+    "sky-color": "#79b6f2",
+    "horizon-color": "#e8f4ff",
+    "sky-horizon-blend": 0.6,
+    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 1, 8, 1, 10, 0]
+  }
+};
+
+/* 台南全景視角 */
+const HOME = { center: [120.28, 23.12], zoom: 9.6, pitch: 40, bearing: 0 };
+
+const map = new maplibregl.Map({
+  container: "map",
+  style,
+  center: [121, 23.5],   // 開場：從太空看地球，載入後飛進台南
+  zoom: 1.6,
+  pitch: 0,
+  bearing: 0,
+  maxPitch: 85,
+  attributionControl: { compact: true }
+});
+window._map = map;               // 供除錯與教學觀察
+map.keyboard.disable();          // 改用自訂的無人機鍵盤操作
+map.touchZoomRotate.enable();
+map.dragRotate.enable();         // 滑鼠右鍵拖曳＝旋轉/俯仰
+
+/* ---------- DOM ---------- */
+const $ = id => document.getElementById(id);
+const listEl = $("list"), panel = $("panel"), toggle = $("panelToggle");
+const banner = $("banner"), bannerName = $("bannerName"), bannerCountry = $("bannerCountry");
+const info = $("info"), infoName = $("infoName"), infoCountry = $("infoCountry"), infoDesc = $("infoDesc");
+const speedInput = $("speed"), exagInput = $("exag");
+let speedFactor = 1;
+
+/* ---------- 左側清單（依區域分組） ---------- */
+let activeIdx = -1;
+(function buildList(){
+  let lastGroup = "";
+  SPOTS.forEach((s, i) => {
+    if (s.g !== lastGroup) {
+      lastGroup = s.g;
+      const count = SPOTS.filter(x => x.g === s.g).length;
+      const g = document.createElement("div");
+      g.className = "grp"; g.textContent = `${s.g}（${count}）`;
+      listEl.appendChild(g);
+    }
+    const el = document.createElement("div");
+    el.className = "item"; el.dataset.idx = i;
+    el.innerHTML = `<span class="flag">${s.f}</span><span class="nm">${s.n}</span>`;
+    el.addEventListener("click", () => { stopTour(); flyToSpot(i); });
+    listEl.appendChild(el);
+  });
+})();
+function setActive(i){
+  activeIdx = i;
+  listEl.querySelectorAll(".item").forEach(el => el.classList.toggle("active", +el.dataset.idx === i));
+  const el = listEl.querySelector(`.item[data-idx="${i}"]`);
+  if (el) el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+toggle.addEventListener("click", () => {
+  const hidden = panel.classList.toggle("hidden");
+  toggle.classList.toggle("open", !hidden);
+});
+
+/* ---------- 景點標記 ---------- */
+SPOTS.forEach((s, i) => {
+  const el = document.createElement("div");
+  el.className = "mk";
+  el.innerHTML = `<div class="dot"></div><div class="lbl">${s.f} ${s.n}</div>`;
+  el.addEventListener("click", e => { e.stopPropagation(); stopTour(); flyToSpot(i); });
+  new maplibregl.Marker({ element: el, anchor: "center" }).setLngLat([s.lon, s.lat]).addTo(map);
+});
+
+/* ---------- 飛往景點 ---------- */
+function flyToSpot(i, opts = {}){
+  const s = SPOTS[i];
+  userInteracted = true;
+  setActive(i);
+  showInfo(s);
+  map.flyTo({
+    center: [s.lon, s.lat],
+    zoom: s.z, pitch: s.p,
+    bearing: opts.bearing !== undefined ? opts.bearing : (Math.random() * 90 - 45),
+    speed: 0.75 * speedFactor,
+    curve: 1.5,
+    essential: true
+  });
+}
+function showInfo(s){
+  infoName.textContent = `${s.f} ${s.n}`;
+  infoCountry.textContent = s.c;
+  infoDesc.textContent = s.d;
+  info.classList.add("show");
+}
+$("infoClose").addEventListener("click", () => info.classList.remove("show"));
+
+/* ---------- 靠近景點時顯示名稱橫幅 ---------- */
+function haversineKm(lat1, lon1, lat2, lon2){
+  const R = 6371, toRad = x => x * Math.PI / 180;
+  const dLat = toRad(lat2 - lat1), dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat/2)**2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+let bannerSpot = null;
+function updateBanner(){
+  const zoom = map.getZoom();
+  document.body.classList.toggle("zoomed", zoom >= 12.5);   // 市區景點密集，拉近一點才顯示標籤
+  let near = null;
+  if (zoom >= 11) {
+    const c = map.getCenter();
+    let best = Infinity;
+    for (const s of SPOTS) {
+      const d = haversineKm(c.lat, c.lng, s.lat, s.lon);
+      if (d < best) { best = d; near = s; }
+    }
+    // 越低空（zoom 越大）判定範圍越小，避免遠遠就跳名稱
+    const limit = Math.max(0.35, 2200 / Math.pow(2, zoom));
+    if (best > limit) near = null;
+  }
+  if (near !== bannerSpot) {
+    bannerSpot = near;
+    if (near) {
+      bannerName.textContent = `📍 ${near.f} ${near.n}`;
+      bannerCountry.textContent = `台南市 ${near.c}`;
+      banner.classList.add("show");
+    } else {
+      banner.classList.remove("show");
+    }
+  }
+}
+map.on("move", updateBanner);
+
+/* ---------- 自動巡航 ---------- */
+let touring = false, tourTimer = null, tourIdx = -1;
+const btnTour = $("btnTour");
+function startTour(){
+  touring = true;
+  btnTour.classList.add("on");
+  btnTour.textContent = "⏸ 暫停巡航";
+  nextTourStop();
+}
+function stopTour(){
+  touring = false;
+  clearTimeout(tourTimer);
+  btnTour.classList.remove("on");
+  btnTour.textContent = "▶️ 自動巡航";
+}
+function nextTourStop(){
+  if (!touring) return;
+  tourIdx = (activeIdx + 1) % SPOTS.length;
+  flyToSpot(tourIdx);
+  map.once("moveend", () => {
+    if (!touring) return;
+    // 停留並環繞一圈感受地景
+    const dwell = 5000 / speedFactor;
+    const startBearing = map.getBearing(), t0 = performance.now();
+    (function orbit(){
+      if (!touring || activeIdx !== tourIdx) return;
+      const t = performance.now() - t0;
+      if (t < dwell) {
+        map.setBearing(startBearing + t * 0.012 * speedFactor);
+        requestAnimationFrame(orbit);
+      }
+    })();
+    tourTimer = setTimeout(nextTourStop, dwell + 400);
+  });
+}
+btnTour.addEventListener("click", () => touring ? stopTour() : startTour());
+$("btnNext").addEventListener("click", () => { stopTour(); flyToSpot((activeIdx + 1) % SPOTS.length); });
+$("btnPrev").addEventListener("click", () => { stopTour(); flyToSpot((activeIdx - 1 + SPOTS.length) % SPOTS.length); });
+$("btnHome").addEventListener("click", () => {
+  stopTour(); info.classList.remove("show"); setActive(-1);
+  map.flyTo({ ...HOME, speed: 0.9, essential: true });
+});
+
+/* ---------- 防撞山：任何時刻相機都不可低於地面 ----------
+   每一幀檢查「畫面中心」與「相機正下方」的地形高度，
+   相機一低於地面上方淨空就立刻拉高（flyTo 動畫進行中不干預）。 */
+const MIN_CLEARANCE = 300;   // 台南地勢平緩，離地淨空可以低一點（公尺）
+let terrainCalib = 1;   // queryTerrainElevation → 世界（誇張後）高度的換算係數
+function groundWorldAt(lngLat){
+  if (typeof map.queryTerrainElevation !== "function") return 0;
+  const q = map.queryTerrainElevation(lngLat);
+  return (q || 0) * terrainCalib;
+}
+function keepAboveTerrain(){
+  if (!map.getTerrain()) return;
+  try {
+    if (map.isEasing && map.isEasing()) return;   // flyTo／easeTo 動畫交給 MapLibre
+    const t = map.transform;
+    // 校正 queryTerrainElevation 是否已含地形誇張倍數
+    const gCenterWorld = map.getCameraTargetElevation() || 0;
+    const qCenter = typeof map.queryTerrainElevation === "function" ? map.queryTerrainElevation(map.getCenter()) : null;
+    if (gCenterWorld > 100 && qCenter > 100) {
+      terrainCalib = Math.min(+exagInput.value || 1.5, Math.max(1, gCenterWorld / qCenter));
+    }
+    const camAlt = t.getCameraAltitude();
+    const ground = Math.max(gCenterWorld, groundWorldAt(t.getCameraLngLat()), groundWorldAt(map.getCenter()));
+    if (camAlt < ground + MIN_CLEARANCE && map.getZoom() > 3) {
+      map.jumpTo({ zoom: map.getZoom() - 0.25 });   // 逐幀快速爬升直到脫離地形
+    }
+  } catch (err) { /* 地形資料尚未就緒時略過 */ }
+}
+
+/* ---------- 滑桿 ---------- */
+speedInput.addEventListener("input", () => speedFactor = +speedInput.value);
+exagInput.addEventListener("input", () => map.setTerrain({ source: "dem", exaggeration: +exagInput.value }));
+
+/* ---------- 操作說明 ---------- */
+$("btnHelp").addEventListener("click", () => $("helpOverlay").classList.add("show"));
+$("helpClose").addEventListener("click", () => $("helpOverlay").classList.remove("show"));
+$("helpOverlay").addEventListener("click", e => { if (e.target.id === "helpOverlay") $("helpOverlay").classList.remove("show"); });
+
+/* ---------- 鍵盤無人機操作 ---------- */
+const keys = {};
+window.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  keys[e.code] = true;
+  if (["Space","ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.code)) e.preventDefault();
+  if (e.code !== "Tab") userInteracted = true;
+});
+window.addEventListener("keyup", e => keys[e.code] = false);
+
+function droneStep(){
+  const anyKey = Object.keys(keys).some(k => keys[k]);
+  if (!anyKey) return;
+
+  let bearing = map.getBearing(), pitch = map.getPitch(), zoom = map.getZoom();
+  const c = map.getCenter();
+  let moved = false;
+
+  const turn = 1.6 * speedFactor;
+  if (keys.KeyA || keys.ArrowLeft)  { bearing -= turn; moved = true; }
+  if (keys.KeyD || keys.ArrowRight) { bearing += turn; moved = true; }
+  if (keys.KeyQ) { pitch = Math.min(85, pitch + 1.1); moved = true; }
+  if (keys.KeyE) { pitch = Math.max(0, pitch - 1.1); moved = true; }
+  if (keys.Space) { zoom = Math.max(1, zoom - 0.02 * speedFactor); moved = true; }        // 上升
+  if (keys.ShiftLeft || keys.ShiftRight) { zoom = Math.min(18.5, zoom + 0.02 * speedFactor); moved = true; } // 下降
+
+  let dir = 0;
+  if (keys.KeyW || keys.ArrowUp) dir += 1;
+  if (keys.KeyS || keys.ArrowDown) dir -= 1;
+
+  let lat = c.lat, lon = c.lng;
+  if (dir !== 0) {
+    const mpp = 156543.03392 * Math.cos(c.lat * Math.PI / 180) / Math.pow(2, zoom); // 公尺/像素
+    const step = mpp * 9 * speedFactor * dir;
+    const rad = bearing * Math.PI / 180;
+    lat += (step * Math.cos(rad)) / 111320;
+    lon += (step * Math.sin(rad)) / (111320 * Math.max(0.05, Math.cos(c.lat * Math.PI / 180)));
+    lat = Math.max(-85, Math.min(85, lat));
+    moved = true;
+  }
+  if (moved) {
+    map.stop();
+    map.jumpTo({ center: [lon, lat], bearing, pitch, zoom });
+  }
+}
+
+/* ---------- 主迴圈 ---------- */
+let userInteracted = false;
+["mousedown","wheel","touchstart"].forEach(ev =>
+  map.getCanvas().addEventListener(ev, () => userInteracted = true, { passive: true }));
+
+(function loop(){
+  requestAnimationFrame(loop);
+  droneStep();
+  keepAboveTerrain();
+})();
+
+/* ---------- 載入完成：從太空飛進台南 ---------- */
+map.on("load", () => {
+  const ld = $("loading");
+  ld.style.opacity = "0";
+  setTimeout(() => ld.remove(), 700);
+  // 開場動畫：地球 → 台灣 → 台南全景
+  setTimeout(() => {
+    if (!userInteracted) map.flyTo({ ...HOME, speed: 0.55, curve: 1.4, essential: true });
+  }, 600);
+});
+map.on("error", e => console.warn("map error:", e && e.error));
+</script>
+</body>
+</html>
